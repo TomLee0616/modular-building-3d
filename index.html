@@ -3975,7 +3975,8 @@ const M = {
   ground: mat(0xd6d0c2, { roughness: 1 }), road: mat(0x4a4f55, { roughness: 0.95 }), mark: mat(0xf4f1ea),
   crane: mat(0xe8b100, { roughness: 0.55, metalness: 0.3 }), dark: mat(0x2c3036, { roughness: 0.6, metalness: 0.4 }),
   truck: mat(0xe6e2da, { roughness: 0.6 }), cab: mat(0x2f6db0, { roughness: 0.4, metalness: 0.2 }), tyre: mat(0x1d1f22, { roughness: 0.9 }),
-  sling: mat(0x26292d, { roughness: 0.6 })
+  sling: mat(0x26292d, { roughness: 0.6 }), galv: mat(0x9aa1a7, { roughness: 0.5, metalness: 0.5 }),
+  cabBody: mat(0xe9ecee, { roughness: 0.5 }), cabGlass: mat(0x2b4256, { roughness: 0.15, metalness: 0.25 }), warn: new THREE.MeshBasicMaterial({ color: 0xff3b30 })
 };
 const SHELL = [M.conc, M.slab, M.panel, M.deck, M.glass];
 const SHELL_OP = new Map(SHELL.map(m => [m, m.opacity]));
@@ -4113,43 +4114,134 @@ ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground)
 boxMM([-90, 0, ROADZ - 3.2], [90, 0.03, ROADZ + 3.2], M.road, scene).castShadow = false;
 for (let x = -88; x < 90; x += 6) boxMM([x, 0.031, ROADZ - 0.07], [x + 3, 0.036, ROADZ + 0.07], M.mark, scene).castShadow = false;
 
+/* tower crane (hammerhead): mast, slewing unit, cab, tower head, jib, counter-jib, trolley, hook block */
+const G_SQ = keep(new THREE.BoxGeometry(2, 1, 2));
+const G_RING = keep(new THREE.CylinderGeometry(1, 1, 1, 40));
+const G_DISC = keep(new THREE.CylinderGeometry(1, 1, 1, 24).rotateX(Math.PI / 2));
+const imOf = (geo, list, m, shadow = false) => { const im = new THREE.InstancedMesh(geo, m, list.length); list.forEach((x, i) => im.setMatrixAt(i, x)); return fin(im, shadow); };
+const blk = (x, y, z, sx, sy, sz) => new THREE.Matrix4().compose(V(x, y, z), QI, V(sx / 2, sy, sz / 2));
+const meshAt = (geo, m, x, y, z, parent, sc) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); if (sc) o.scale.set(...sc); o.castShadow = o.receiveShadow = true; parent.add(o); return o; };
+
+const MAST_TOP = JIB_Y - 1.75;
 const crane = new THREE.Group(); crane.position.set(CX, 0, CZ); scene.add(crane);
 {
-  const s = [], h = JIB_Y - 1.3, a = 0.8, cs = [[-a, -a], [a, -a], [a, a], [-a, a]];
-  for (const [x, z] of cs) s.push(strut(V(x, 0, z), V(x, h, z), 0.07));
-  for (let y = 0; y < h - 0.5; y += 1.8) for (let i = 0; i < 4; i++) {
-    const [x1, z1] = cs[i], [x2, z2] = cs[(i + 1) % 4];
-    s.push(strut(V(x1, y, z1), V(x2, y, z2), 0.035));
-    s.push(strut(V(x1, y, z1), V(x2, Math.min(y + 1.8, h), z2), 0.03));
+  boxMM([-2.2, 0, -2.2], [2.2, 0.9, 2.2], M.found, crane);
+  const ch = [], br = [], dk = [], lad = [], a = 0.8, cs = [[-a, -a], [a, -a], [a, a], [-a, a]];
+  const y0 = 0.9, h = MAST_TOP - y0, n = Math.round(h / 1.55), bay = h / n;
+  for (const [x, z] of cs) { ch.push(strut(V(x, y0, z), V(x, MAST_TOP, z), 0.065)); dk.push(blk(x, y0 + 0.03, z, 0.42, 0.06, 0.42)); }
+  for (let k = 0; k <= n; k++) {
+    const y = y0 + k * bay;
+    for (let i = 0; i < 4; i++) {
+      const [x1, z1] = cs[i], [x2, z2] = cs[(i + 1) % 4];
+      br.push(strut(V(x1, y, z1), V(x2, y, z2), 0.03));
+      if (k < n) br.push(k % 2 ? strut(V(x1, y, z1), V(x2, y + bay, z2), 0.026) : strut(V(x2, y, z2), V(x1, y + bay, z1), 0.026));
+    }
+    if (k > 0 && k < n && k % 2 === 0) for (const [x, z] of cs) dk.push(blk(x, y, z, 0.2, 0.24, 0.2));
   }
-  crane.add(strutIM(s, M.crane)).children.at(-1).castShadow = false;
-  boxMM([-1.9, 0, -1.9], [1.9, 0.8, 1.9], M.found, crane);
+  for (const z of [-0.22, 0.22]) lad.push(strut(V(-0.64, y0 + 0.2, z), V(-0.64, MAST_TOP - 0.1, z), 0.018));
+  for (let y = y0 + 0.5; y < MAST_TOP - 0.2; y += 0.32) lad.push(strut(V(-0.64, y, -0.22), V(-0.64, y, 0.22), 0.011));
+  crane.add(imOf(G_SQ, ch, M.crane), imOf(G_STRUT, br, M.crane), imOf(G_SQ, dk, M.dark), imOf(G_STRUT, lad, M.galv));
+  boxMM([-0.9, MAST_TOP, -0.9], [0.9, MAST_TOP + 0.2, 0.9], M.crane, crane);
+  meshAt(G_RING, M.dark, 0, MAST_TOP + 0.275, 0, crane, [0.98, 0.15, 0.98]);
 }
 const slew = new THREE.Group(); slew.position.y = JIB_Y; crane.add(slew);
+const J0 = 1.0, YB = -0.6, YT = 0.75, ZB = 0.55;
 {
-  const s = [], n = Math.round(JIB_L / 1.5);
-  for (const z of [-0.45, 0.45]) s.push(strut(V(0, -0.6, z), V(JIB_L, -0.6, z), 0.05));
-  s.push(strut(V(0, 0.5, 0), V(JIB_L - 0.8, 0.5, 0), 0.05));
-  for (let i = 0; i < n; i++) {
-    const x = i * JIB_L / n, x2 = (i + 1) * JIB_L / n, xm = (x + x2) / 2;
-    for (const z of [-0.45, 0.45]) { s.push(strut(V(x, -0.6, z), V(xm, 0.5, 0), 0.025)); s.push(strut(V(xm, 0.5, 0), V(x2, -0.6, z), 0.025)); }
-    s.push(strut(V(x, -0.6, -0.45), V(x, -0.6, 0.45), 0.02));
+  const ch = [], br = [], th = [], dkb = [], pend = [], gv = [];
+  /* slewing ring (upper race), slewing platform, cab outrigger */
+  meshAt(G_RING, M.dark, 0, -1.325, 0, slew, [0.98, 0.15, 0.98]);
+  boxMM([-1.15, -1.25, -1.15], [1.15, YB, 1.15], M.crane, slew);
+  boxMM([-0.15, -0.95, -2.95], [2.4, YB, -1.15], M.crane, slew);
+  for (const x of [0.1, 2.15]) br.push(strut(V(x, -0.95, -2.8), V(x, -1.25, -1.15), 0.05));
+  for (const [x, z] of [[2.37, -1.2], [2.37, -2.07], [2.37, -2.92], [1.3, -2.92], [0.2, -2.92], [-0.12, -2.92]]) gv.push(strut(V(x, YB, z), V(x, YB + 1.05, z), 0.02));
+  for (const y of [YB + 0.55, YB + 1.05]) gv.push(strut(V(2.37, y, -1.2), V(2.37, y, -2.92), 0.016), strut(V(2.37, y, -2.92), V(-0.12, y, -2.92), 0.016));
+  for (const z of [-0.95, 0.95]) meshAt(G_UNIT, M.dark, -0.35, YB + 0.25, z, slew, [0.15, 0.5, 0.15]);
+
+  /* tower head: four-leg frustum from the platform to a cap at +5.4 m */
+  const TH = (sx, sz, y) => { const k = 0.8 - 0.58 * (y - YB) / (5.4 - YB); return V(sx * k, y, sz * k); };
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]], lv = [YB, 1.4, 3.4, 5.4];
+  for (const [sx, sz] of corners) ch.push(strut(TH(sx, sz, YB), TH(sx, sz, 5.4), 0.055));
+  for (let j = 1; j < lv.length; j++) for (let i = 0; i < 4; i++) {
+    const [ax, az] = corners[i], [bx, bz] = corners[(i + 1) % 4];
+    th.push(strut(TH(ax, az, lv[j]), TH(bx, bz, lv[j]), 0.028));
+    th.push(j % 2 ? strut(TH(ax, az, lv[j - 1]), TH(bx, bz, lv[j]), 0.024) : strut(TH(bx, bz, lv[j - 1]), TH(ax, az, lv[j]), 0.024));
   }
-  for (const z of [-0.5, 0.5]) s.push(strut(V(0, -0.6, z), V(-8.5, -0.6, z), 0.06));
-  for (let x = 0; x > -8.4; x -= 1.7) s.push(strut(V(x, -0.6, -0.5), V(x - 1.7, -0.6, 0.5), 0.025));
-  for (const [x, z] of [[-0.6, -0.6], [-0.6, 0.6], [0.6, -0.6], [0.6, 0.6]]) s.push(strut(V(x, -0.6, z), V(0, 5, 0), 0.06));
-  s.push(strut(V(0, 5, 0), V(JIB_L * 0.62, 0.5, 0), 0.022));
-  s.push(strut(V(0, 5, 0), V(-8, -0.6, 0), 0.022));
-  slew.add(strutIM(s, M.crane)).children.at(-1).castShadow = false;
-  boxMM([-8.6, -1.7, -0.95], [-6.4, -0.6, 0.95], M.found, slew);
-  boxMM([0.9, -1.9, -1.5], [2.6, -0.7, -0.6], M.cab, slew);
+  boxMM([-0.32, 5.4, -0.32], [0.32, 5.72, 0.32], M.crane, slew);
+  gv.push(strut(V(0, 5.72, 0), V(0, 6.35, 0), 0.02), strut(V(-0.22, 6.35, 0), V(0.22, 6.35, 0), 0.012));
+  { const l = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8), M.warn); l.position.set(0.22, 6.38, 0); slew.add(l); }
+
+  /* jib: triangular lattice, 1.1 m wide, 1.35 m deep */
+  const n = Math.round((JIB_L - J0) / 1.6), p = (JIB_L - J0) / n;
+  for (const z of [-ZB, ZB]) ch.push(strut(V(J0, YB, z), V(JIB_L, YB, z), 0.05));
+  ch.push(strut(V(J0, YT, 0), V(J0 + (n - 0.5) * p, YT, 0), 0.045));
+  for (const z of [-ZB, ZB]) br.push(strut(V(J0, YB, z), V(J0, YT, 0), 0.03));
+  br.push(strut(V(J0, YB, -ZB), V(J0, YB, ZB), 0.02));
+  for (let i = 0; i < n; i++) {
+    const xa = J0 + i * p, xm = xa + p / 2, xb = xa + p;
+    for (const z of [-ZB, ZB]) br.push(strut(V(xa, YB, z), V(xm, YT, 0), 0.024), strut(V(xm, YT, 0), V(xb, YB, z), 0.024));
+    br.push(strut(V(xb, YB, -ZB), V(xb, YB, ZB), 0.02));
+    br.push(i % 2 ? strut(V(xa, YB, -ZB), V(xb, YB, ZB), 0.016) : strut(V(xa, YB, ZB), V(xb, YB, -ZB), 0.016));
+  }
+  for (const s of [-1, 1]) br.push(strut(V(J0, YT, 0), TH(1, s, YT), 0.035));
+  boxMM([JIB_L - 0.05, YB - 0.14, -0.66], [JIB_L + 0.14, YB + 0.14, 0.66], M.dark, slew);
+
+  /* counter-jib: twin girders, walkway, handrails, hoist winch, counterweights */
+  for (const z of [-0.8, 0.8]) boxMM([-10.0, -1.05, z - 0.12], [-1.0, YB, z + 0.12], M.crane, slew);
+  for (let x = -1.6; x > -10; x -= 1.4) br.push(strut(V(x, -0.83, -0.7), V(x, -0.83, 0.7), 0.035));
+  boxMM([-7.5, YB, -0.68], [-1.15, YB + 0.04, 0.68], M.galv, slew);
+  for (const z of [-0.86, 0.86]) {
+    for (let x = -1.3; x > -10; x -= 1.4) gv.push(strut(V(x, YB, z), V(x, 0.5, z), 0.02));
+    gv.push(strut(V(-1.3, 0.5, z), V(-9.7, 0.5, z), 0.018), strut(V(-1.3, 0.0, z), V(-9.7, 0.0, z), 0.015));
+  }
+  for (const y of [0.0, 0.5]) gv.push(strut(V(-9.7, y, -0.86), V(-9.7, y, 0.86), 0.015));
+  for (let k = 0; k < 4; k++) {
+    const xc = -9.75 + k * 0.5;
+    boxMM([xc - 0.21, -2.75, -0.66], [xc + 0.21, YB - 0.02, 0.66], M.found, slew);
+    dkb.push(blk(xc, YB + 0.02, 0, 0.12, 0.08, 1.84));
+  }
+  boxMM([-6.7, YB + 0.04, -0.62], [-5.0, YB + 0.18, 0.62], M.dark, slew);
+  meshAt(G_DISC, M.dark, -5.75, YB + 0.56, 0, slew, [0.36, 0.36, 0.96]);
+  for (const z of [-0.5, 0.5]) meshAt(G_DISC, M.crane, -5.75, YB + 0.56, z, slew, [0.46, 0.46, 0.05]);
+  boxMM([-6.65, YB + 0.18, 0.2], [-6.15, YB + 0.72, 0.6], M.cab, slew);
+  boxMM([-6.65, YB + 0.18, -0.6], [-6.2, YB + 0.62, -0.2], M.dark, slew);
+  boxMM([-4.5, YB + 0.04, -0.66], [-3.9, YB + 1.55, -0.22], M.cabBody, slew);
+
+  /* pendants (tie bars) from the cap to the jib and the counter-jib tail */
+  const top = i => V(J0 + (i + 0.5) * p, YT, 0);
+  for (const f of [0.4, 0.74]) pend.push(strut(V(0.3, 5.55, 0), top(Math.round((f * JIB_L - J0) / p - 0.5)), 0.026));
+  for (const z of [-0.8, 0.8]) pend.push(strut(V(-0.3, 5.55, z * 0.25), V(-9.3, YB, z), 0.026));
+
+  /* operator cab on the outrigger, beside the jib root, looking along the jib */
+  boxMM([0.05, YB, -2.55], [1.75, 1.2, -1.3], M.cabBody, slew);
+  boxMM([1.75, -0.35, -2.45], [1.775, 1.02, -1.4], M.cabGlass, slew);
+  boxMM([1.775, -0.35, -1.95], [1.79, 1.02, -1.9], M.cabBody, slew);
+  for (const z of [-2.575, -1.3]) boxMM([0.65, 0.1, z], [1.65, 1.02, z + 0.025], M.cabGlass, slew);
+  boxMM([0.025, -0.45, -2.2], [0.05, 0.98, -1.65], M.dark, slew);
+  boxMM([0.0, 1.2, -2.62], [1.9, 1.27, -1.23], M.crane, slew);
+
+  slew.add(imOf(G_SQ, ch, M.crane), imOf(G_STRUT, br, M.crane), imOf(G_STRUT, th, M.crane), imOf(G_SQ, dkb, M.dark), imOf(G_STRUT, pend, M.dark), imOf(G_STRUT, gv, M.galv));
 }
+/* trolley: wheels run on the bottom chords, sheave block hangs below */
 const trolley = new THREE.Group(); slew.add(trolley);
-boxMM([-0.5, -1.0, -0.6], [0.5, -0.6, 0.6], M.dark, trolley);
-const rope = new THREE.Mesh(G_STRUT, M.sling); scene.add(rope);
+{
+  for (const z of [-0.69, 0.69]) boxMM([-0.62, -0.8, z - 0.025], [0.62, -0.36, z + 0.025], M.crane, trolley);
+  for (const x of [-0.42, 0.42]) boxMM([x - 0.07, -0.9, -0.72], [x + 0.07, -0.78, 0.72], M.crane, trolley);
+  boxMM([-0.34, -1.08, -0.1], [0.34, -0.9, 0.1], M.dark, trolley);
+  const ax = [];
+  for (const x of [-0.45, 0.45]) for (const z of [-ZB, ZB]) { meshAt(G_DISC, M.dark, x, YB + 0.165, z, trolley, [0.11, 0.11, 0.08]); ax.push(strut(V(x, YB + 0.165, z), V(x, YB + 0.165, z * 1.26), 0.025)); }
+  trolley.add(imOf(G_STRUT, ax, M.dark));
+  for (const x of [-0.2, 0.2]) meshAt(G_DISC, M.dark, x, -1.02, 0, trolley, [0.15, 0.15, 0.06]);
+}
+const ropes = [0, 1].map(() => { const r = new THREE.Mesh(G_STRUT, M.sling); r.matrixAutoUpdate = false; scene.add(r); return r; });
 const hookG = new THREE.Group(); scene.add(hookG);
-boxMM([-0.28, 0, -0.2], [0.28, 0.7, 0.2], M.crane, hookG);
-{ const hk = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.045, 8, 16, Math.PI * 1.4), M.dark); hk.position.y = -0.12; hookG.add(hk); }
+const hookBlk = new THREE.Group(); hookG.add(hookBlk);
+{
+  for (const z of [-0.13, 0.13]) boxMM([-0.32, 0.05, z - 0.02], [0.32, 0.82, z + 0.02], M.crane, hookBlk);
+  meshAt(G_DISC, M.dark, 0, 0.55, 0, hookBlk, [0.24, 0.24, 0.2]);
+  boxMM([-0.2, 0.0, -0.15], [0.2, 0.12, 0.15], M.dark, hookBlk);
+  meshAt(G_UNIT, M.dark, 0, -0.03, 0, hookBlk, [0.045, 0.1, 0.045]);
+  const hk = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.045, 8, 16, Math.PI * 1.4), M.dark); hk.position.y = -0.12; hookBlk.add(hk);
+}
 const rigG = new THREE.Group(); hookG.add(rigG);
 const slingG = new THREE.Group(); hookG.add(slingG);
 
@@ -4593,9 +4685,13 @@ function apply(t) {
   hookG.position.copy(h);
   slingG.visible = a >= 0;
   const dx = h.x - CX, dz = h.z - CZ, th = Math.atan2(dz, dx), r = Math.min(Math.max(Math.hypot(dx, dz), 2.5), JIB_L - 0.6);
-  slew.rotation.y = -th; trolley.position.x = r;
-  tmpA.set(CX + r * Math.cos(th), JIB_Y - 1.0, CZ + r * Math.sin(th)); tmpB.set(h.x, h.y + 0.7, h.z);
-  rope.matrix.copy(strut(tmpA, tmpB, 0.02)); rope.matrixAutoUpdate = false; rope.matrixWorldNeedsUpdate = true;
+  slew.rotation.y = -th; trolley.position.x = r; hookBlk.rotation.y = -th;
+  const ux = Math.cos(th), uz = Math.sin(th);
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 0.24 : -0.24;
+    tmpA.set(CX + (r + s) * ux, JIB_Y - 1.02, CZ + (r + s) * uz); tmpB.set(h.x + s * ux, h.y + 0.55, h.z + s * uz);
+    ropes[i].matrix.copy(strut(tmpA, tmpB, 0.016)); ropes[i].matrixWorldNeedsUpdate = true;
+  }
   W.trk.forEach((tr, i) => { const x = tr.at(t); trucks[i].position.x = x; trucks[i].visible = Math.abs(x) < 60; });
   const sState = W.st.at(t), ld = W.load.at(t);
   gauge(sState, ld);
